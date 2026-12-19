@@ -1,0 +1,55 @@
+name: RelayLab CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit tests
+        run: python3 -m unittest -v test_relaylab.py
+      - name: Dry-run & Echo-smoke against Docker coturn
+        env:
+          TURN_USER: ciuser
+          TURN_PASS: cipass123
+        run: |
+          docker compose up -d coturn
+          sleep 2
+          docker compose run --rm cli --dry-run
+          docker compose run --rm cli --profile smoke --out-dir reports/ci-smoke
+          docker compose down
+      - name: Run manual profiles P1/P2/P3 (when triggered manually)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TURN_USER: ciuser
+          TURN_PASS: cipass123
+        run: |
+          docker compose up -d coturn
+          sleep 2
+          for i in 1 2 3; do docker compose run --rm cli --profile p1 --out-dir reports/p1-$i; done
+          for i in 1 2 3; do docker compose run --rm cli --profile p2 --out-dir reports/p2-$i; done
+          docker compose run --rm cli --profile p3 --out-dir reports/p3
+          docker compose down
+      - name: Build distributable package and SHA-256
+        run: |
+          mkdir -p dist
+          cp relaylab.py docker-compose.yml README.md dist/
+          tar -czf relaylab-v1.0.tar.gz -C dist .
+          sha256sum relaylab-v1.0.tar.gz > relaylab-v1.0.tar.gz.sha256
+          cat relaylab-v1.0.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relaylab-v1.0-bundle
+          path: |
+            relaylab-v1.0.tar.gz
+            relaylab-v1.0.tar.gz.sha256
+            reports/
+          retention-days: 30
