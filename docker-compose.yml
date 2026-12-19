@@ -1,0 +1,48 @@
+services:
+  coturn:
+    image: coturn/coturn:4.6.2-alpine
+    container_name: relaylab-coturn
+    networks:
+      relaynet:
+        ipv4_address: 172.28.0.2
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --min-port=49152
+      - --max-port=49200
+      - --realm=relaylab.local
+      - --lt-cred-mech
+      - --user=${TURN_USER:?set TURN_USER}:${TURN_PASS:?set TURN_PASS}
+      - --no-tls
+      - --no-dtls
+      - --no-cli
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-255.255.255.255
+      - --allowed-peer-ip=172.28.0.0-172.28.0.255
+      - --user-quota=5
+      - --total-quota=10
+
+  cli:
+    image: python:3.12-alpine
+    working_dir: /app
+    volumes:
+      - ./:/app
+    depends_on:
+      - coturn
+    networks:
+      - relaynet
+    environment:
+      - TURN_SERVER=172.28.0.2
+      - TURN_PORT=3478
+      - TURN_USER=${TURN_USER:-}
+      - TURN_PASS=${TURN_PASS:-}
+      - ALLOWED_CIDR=172.28.0.0/24
+    entrypoint: ["python3", "relaylab.py"]
+
+networks:
+  relaynet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
